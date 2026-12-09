@@ -1,0 +1,30 @@
+{
+  "name": "ninelives",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crash-proof agent runtime: kill -9 mid-workflow, resume with zero duplicate effects.",
+  "type": "module",
+  "packageManager": "pnpm@10.13.1",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "run": "tsx bin/run.ts",
+    "timeline": "tsx bin/timeline.ts",
+    "verify": "tsx bin/verify.ts",
+    "jobs": "tsx bin/jobs.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf .data"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.5.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.11",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

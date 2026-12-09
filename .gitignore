@@ -1,0 +1,14 @@
+node_modules/
+.data/
+dist/
+coverage/
+
+# local tooling, not part of the project
+.agents/
+.aider-desk/
+skills-lock.json
+
+.env
+.env.*
+*.log
+.DS_Store
