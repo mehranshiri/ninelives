@@ -8,7 +8,7 @@ A crash-proof agent runtime. Kill the process mid-workflow and it resumes from i
 
 - Append-only event journal in SQLite, one row per step, written before the effect happens
 - Deterministic reducer: `reduce(state, event)` is a pure function, so replaying the journal reproduces the state
-- `pnpm run <jobId>` executes a workflow and journals every step
+- `pnpm run:job <jobId>` executes a workflow and journals every step
 - `pnpm timeline <jobId>` prints the journal for one job
 - `pnpm verify [jobId]` refolds the journal and asserts the cached status matches
 - `pnpm jobs` lists jobs and their status

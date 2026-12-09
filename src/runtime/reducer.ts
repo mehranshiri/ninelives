@@ -1,0 +1,72 @@
+import type { Event, Plan, Status } from "./events";
+
+/**
+ * The projection of a journal. Everything here is a pure function of the events,
+ * which is what lets `verify` refold the log and compare.
+ */
+export type JobState = {
+  jobId: string;
+  status: Status;
+  plan: Plan | null;
+  input: unknown;
+  cursor: number;
+  outputs: Record<string, unknown>;
+  receipts: Record<string, string>;
+  lastSeq: number;
+};
+
+export function initialState(jobId: string): JobState {
+  return {
+    jobId,
+    status: "pending",
+    plan: null,
+    input: null,
+    cursor: 0,
+    outputs: {},
+    receipts: {},
+    lastSeq: 0,
+  };
+}
+
+/** Pure: no clock, no randomness, no I/O. Same journal in, same state out. */
+export function reduce(state: JobState, event: Event): JobState {
+  const next: JobState = { ...state, lastSeq: event.seq };
+
+  switch (event.type) {
+    case "job_created":
+      return { ...next, status: "pending", plan: event.plan, input: event.input, cursor: 0 };
+
+    case "job_claimed":
+      return { ...next, status: "running" };
+
+    case "step_started":
+      // In flight. Nothing advances until an outcome lands.
+      return next;
+
+    case "step_succeeded": {
+      const slot = String(event.stepIndex);
+      return {
+        ...next,
+        status: "running",
+        cursor: event.stepIndex + 1,
+        outputs: { ...next.outputs, [slot]: event.output },
+        receipts:
+          event.receiptId === null
+            ? next.receipts
+            : { ...next.receipts, [slot]: event.receiptId },
+      };
+    }
+
+    case "job_finished":
+      return {
+        ...next,
+        status: "done",
+        cursor: next.plan ? next.plan.steps.length : next.cursor,
+      };
+
+    default: {
+      const exhaustive: never = event;
+      throw new Error(`unhandled event: ${JSON.stringify(exhaustive)}`);
+    }
+  }
+}
