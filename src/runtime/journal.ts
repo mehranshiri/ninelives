@@ -15,8 +15,11 @@ const LEGAL = {
     "job_claimed",
     "step_started",
     "step_succeeded",
+    "suspended",
     "job_finished",
   ]),
+  suspended: new Set<EventType>(["signalled"]),
+  failed: new Set<EventType>([]),
   done: new Set<EventType>([]),
 } satisfies Record<From, ReadonlySet<EventType>>;
 
@@ -29,6 +32,12 @@ export type JournalOptions = { clock?: () => string };
 type StoredRow = { job_id: string; seq: number; payload: string; created_at: string };
 
 type CachedJob = { status: Status; cursor: number };
+
+type SuspendedBody = Extract<EventBody, { type: "suspended" }>;
+type SignalledBody = Extract<EventBody, { type: "signalled" }>;
+
+/** A gate is a suspension, identified by the token it minted. */
+export type Gate = { jobId: string; stepIndex: number; step: string };
 
 export class Journal {
   private readonly db: Db;
@@ -57,6 +66,28 @@ export class Journal {
     return this.read(jobId).reduce(reduce, initialState(jobId));
   }
 
+  /** The gate a token belongs to. Tokens live in the journal, so there is no second store. */
+  gateFor(token: string): Gate | null {
+    const rows = this.db
+      .prepare("SELECT job_id, payload FROM events WHERE type = 'suspended'")
+      .all() as Array<{ job_id: string; payload: string }>;
+    for (const row of rows) {
+      const body = JSON.parse(row.payload) as SuspendedBody;
+      if (body.token === token) {
+        return { jobId: row.job_id, stepIndex: body.stepIndex, step: body.step };
+      }
+    }
+    return null;
+  }
+
+  /** True once a token has been used. A redelivery must not apply a second decision. */
+  isSpent(jobId: string, token: string): boolean {
+    const rows = this.db
+      .prepare("SELECT payload FROM events WHERE job_id = ? AND type = 'signalled'")
+      .all(jobId) as Array<{ payload: string }>;
+    return rows.some((row) => (JSON.parse(row.payload) as SignalledBody).token === token);
+  }
+
   /**
    * Appends an event and projects it into the jobs cache in one transaction.
    * The status write is a compare-and-set, so two writers cannot both apply a transition.
@@ -79,17 +110,24 @@ export class Journal {
       if (cached === null) {
         this.db
           .prepare(
-            `INSERT INTO jobs (id, status, cursor, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO jobs (id, status, cursor, reason, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
           )
-          .run(jobId, next.status, next.cursor, at, at);
+          .run(jobId, next.status, next.cursor, next.reason, at, at);
       } else {
+        // A lease means "a worker is working on this right now". Anything that takes the job out
+        // of running, whether suspension, completion, or a denial, must release it, otherwise
+        // `jobs` advertises a lease holder for work nobody is doing.
         const result = this.db
           .prepare(
-            `UPDATE jobs SET status = ?, cursor = ?, updated_at = ?
-             WHERE id = ? AND status = ?`,
+            next.status !== "running"
+              ? `UPDATE jobs
+                 SET status = ?, cursor = ?, reason = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
+                 WHERE id = ? AND status = ?`
+              : `UPDATE jobs SET status = ?, cursor = ?, reason = ?, updated_at = ?
+                 WHERE id = ? AND status = ?`,
           )
-          .run(next.status, next.cursor, at, jobId, cached.status);
+          .run(next.status, next.cursor, next.reason, at, jobId, cached.status);
         if (result.changes !== 1) {
           throw new ConflictError(`job ${jobId} moved while appending ${body.type}`);
         }

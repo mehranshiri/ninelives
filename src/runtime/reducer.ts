@@ -7,6 +7,8 @@ import type { Event, Plan, Status } from "./events";
 export type JobState = {
   jobId: string;
   status: Status;
+  /** Why a job parked, or null. Part of the fold so `verify` can compare it with the cache. */
+  reason: string | null;
   plan: Plan | null;
   input: unknown;
   cursor: number;
@@ -19,6 +21,7 @@ export function initialState(jobId: string): JobState {
   return {
     jobId,
     status: "pending",
+    reason: null,
     plan: null,
     input: null,
     cursor: 0,
@@ -56,6 +59,17 @@ export function reduce(state: JobState, event: Event): JobState {
             : { ...next.receipts, [slot]: event.receiptId },
       };
     }
+
+    case "suspended":
+      // The gate sits at the cursor. Nothing advances until a signal arrives.
+      return { ...next, status: "suspended" };
+
+    case "signalled":
+      // Approval hands the job back to the pool as pending, so any worker can resume it.
+      // A denial is final: the gate and everything after it never run.
+      return event.decision === "approve"
+        ? { ...next, status: "pending", cursor: event.stepIndex + 1 }
+        : { ...next, status: "failed", reason: "denied" };
 
     case "job_finished":
       return {

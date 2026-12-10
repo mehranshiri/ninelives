@@ -1,5 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -44,32 +44,31 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("a fresh run", () => {
-  it("finishes and journals both steps in order", () => {
+describe("a run that reaches the approval gate", () => {
+  it("exits suspended and never starts the payout", () => {
     const run = cli("run.ts", ["job-1"]);
 
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain("done");
+    expect(run.stdout).toContain("suspended");
 
     expect(eventTypes("job-1")).toEqual([
       "job_created",
       "job_claimed",
       "step_started",
       "step_succeeded",
-      "step_started",
-      "step_succeeded",
-      "job_finished",
+      "suspended",
     ]);
+    expect(existsSync(join(dir, "effects.log"))).toBe(false);
   });
 });
 
 describe("listing jobs", () => {
-  it("shows a finished job with its status", () => {
+  it("shows a suspended job that holds no lease", () => {
     expect(cli("run.ts", ["job-2"]).status).toBe(0);
 
     const jobs = cli("jobs.ts", []);
 
     expect(jobs.status).toBe(0);
-    expect(jobs.stdout).toMatch(/done\s+job-2/);
+    expect(jobs.stdout).toMatch(/suspended\s+job-2\s+cursor=1\s+lease=-/);
   });
 });

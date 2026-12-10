@@ -2,6 +2,7 @@ import type { JobState } from "./reducer";
 import type { Journal } from "./journal";
 import { idempotencyKey } from "./keys";
 import type { Plan } from "./events";
+import { randomBytes } from "node:crypto";
 
 /** Retryable failure. Anything that is not a TerminalError will be treated as transient. */
 export class TerminalError extends Error {
@@ -60,6 +61,19 @@ export async function runJob(options: RunOptions, jobId: string): Promise<JobSta
     const spec = plan.steps[state.cursor];
     if (!spec) {
       journal.append(jobId, { type: "job_finished", output: state.outputs });
+      return journal.fold(jobId);
+    }
+
+    if (spec.kind === "approval") {
+      // Suspension is an exit: journal the token and the proposal, then hand the job back.
+      // The proposal is the previous step's output, so the human approves a number, not an id.
+      journal.append(jobId, {
+        type: "suspended",
+        stepIndex: state.cursor,
+        step: spec.name,
+        token: randomBytes(32).toString("base64url"),
+        proposal: state.outputs[String(state.cursor - 1)] ?? null,
+      });
       return journal.fold(jobId);
     }
 
