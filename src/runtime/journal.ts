@@ -110,22 +110,22 @@ export class Journal {
       if (cached === null) {
         this.db
           .prepare(
-            `INSERT INTO jobs (id, status, cursor, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO jobs (id, status, cursor, reason, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
           )
-          .run(jobId, next.status, next.cursor, at, at);
+          .run(jobId, next.status, next.cursor, next.reason, at, at);
       } else {
         // A suspended job is not being worked on, so it holds no lease and consumes no worker.
         const result = this.db
           .prepare(
             next.status === "suspended"
               ? `UPDATE jobs
-                 SET status = ?, cursor = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
+                 SET status = ?, cursor = ?, reason = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
                  WHERE id = ? AND status = ?`
-              : `UPDATE jobs SET status = ?, cursor = ?, updated_at = ?
+              : `UPDATE jobs SET status = ?, cursor = ?, reason = ?, updated_at = ?
                  WHERE id = ? AND status = ?`,
           )
-          .run(next.status, next.cursor, at, jobId, cached.status);
+          .run(next.status, next.cursor, next.reason, at, jobId, cached.status);
         if (result.changes !== 1) {
           throw new ConflictError(`job ${jobId} moved while appending ${body.type}`);
         }

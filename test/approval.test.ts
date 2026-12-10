@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -75,5 +75,44 @@ describe("approving over HTTP", () => {
       "step_succeeded",
       "job_finished",
     ]);
+  });
+});
+
+describe("denying over HTTP", () => {
+  it("returns 200, fails the job with reason denied, and starts no later step", async () => {
+    const run = cli(dir, "run.ts", ["job-deny"], invoiceEnv);
+    expect(run.status).toBe(0);
+    const token = field(run.stdout, "token") as string;
+
+    const server = await startServer(dir);
+    try {
+      const response = await postSignal(server, token, {
+        decision: "deny",
+        note: "wrong vendor",
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ applied: true, jobId: "job-deny", status: "failed" });
+    } finally {
+      await server.stop();
+    }
+
+    const jobs = cli(dir, "jobs.ts", []);
+    expect(jobs.stdout).toMatch(/failed\s+job-deny\s+cursor=1\s+reason=denied/);
+
+    // The job is parked, so the same command does not start the payout either.
+    const resume = cli(dir, "run.ts", ["job-deny"], invoiceEnv);
+    expect(resume.status).toBe(0);
+    expect(field(resume.stdout, "status")).toBe("failed");
+
+    expect(eventTypes(dir, "job-deny")).toEqual([
+      "job_created",
+      "job_claimed",
+      "step_started",
+      "step_succeeded",
+      "suspended",
+      "signalled",
+    ]);
+    expect(existsSync(join(dir, "effects.log"))).toBe(false);
   });
 });

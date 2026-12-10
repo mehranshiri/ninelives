@@ -7,6 +7,8 @@ import type { Event, Plan, Status } from "./events";
 export type JobState = {
   jobId: string;
   status: Status;
+  /** Why a job parked, or null. Part of the fold so `verify` can compare it with the cache. */
+  reason: string | null;
   plan: Plan | null;
   input: unknown;
   cursor: number;
@@ -19,6 +21,7 @@ export function initialState(jobId: string): JobState {
   return {
     jobId,
     status: "pending",
+    reason: null,
     plan: null,
     input: null,
     cursor: 0,
@@ -66,7 +69,7 @@ export function reduce(state: JobState, event: Event): JobState {
       // A denial is final: the gate and everything after it never run.
       return event.decision === "approve"
         ? { ...next, status: "pending", cursor: event.stepIndex + 1 }
-        : { ...next, status: "failed" };
+        : { ...next, status: "failed", reason: "denied" };
 
     case "job_finished":
       return {
