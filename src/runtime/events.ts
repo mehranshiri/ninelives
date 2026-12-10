@@ -1,6 +1,6 @@
-export type Status = "pending" | "running" | "done";
+export type Status = "pending" | "running" | "suspended" | "done";
 
-export type StepSpec = { name: string; kind: "task" };
+export type StepSpec = { name: string; kind: "task" | "approval" };
 
 /** The plan is materialized at job creation, so resume never re-decides the shape of the run. */
 export type Plan = { name: string; steps: StepSpec[] };
@@ -26,6 +26,15 @@ export type EventBody =
       attempt: number;
       output: unknown;
       receiptId: string | null;
+    }
+  // An approval gate is a suspension, not a wait: the run loop stops and the process exits.
+  // Token and proposal are minted once, here, so the reducer stays a pure fold of the log.
+  | {
+      type: "suspended";
+      stepIndex: number;
+      step: string;
+      token: string;
+      proposal: unknown;
     }
   | { type: "job_finished"; output: unknown };
 

@@ -11,6 +11,7 @@ const PLAN: Plan = {
   name: "vendor-payout",
   steps: [
     { name: "validate_invoice", kind: "task" },
+    { name: "human_approval", kind: "approval" },
     { name: "issue_payout", kind: "task" },
   ],
 };

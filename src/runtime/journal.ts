@@ -15,8 +15,10 @@ const LEGAL = {
     "job_claimed",
     "step_started",
     "step_succeeded",
+    "suspended",
     "job_finished",
   ]),
+  suspended: new Set<EventType>([]),
   done: new Set<EventType>([]),
 } satisfies Record<From, ReadonlySet<EventType>>;
 
@@ -84,10 +86,15 @@ export class Journal {
           )
           .run(jobId, next.status, next.cursor, at, at);
       } else {
+        // A suspended job is not being worked on, so it holds no lease and consumes no worker.
         const result = this.db
           .prepare(
-            `UPDATE jobs SET status = ?, cursor = ?, updated_at = ?
-             WHERE id = ? AND status = ?`,
+            next.status === "suspended"
+              ? `UPDATE jobs
+                 SET status = ?, cursor = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
+                 WHERE id = ? AND status = ?`
+              : `UPDATE jobs SET status = ?, cursor = ?, updated_at = ?
+                 WHERE id = ? AND status = ?`,
           )
           .run(next.status, next.cursor, at, jobId, cached.status);
         if (result.changes !== 1) {

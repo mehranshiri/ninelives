@@ -57,6 +57,10 @@ export function reduce(state: JobState, event: Event): JobState {
       };
     }
 
+    case "suspended":
+      // The gate sits at the cursor. Nothing advances until a signal arrives.
+      return { ...next, status: "suspended" };
+
     case "job_finished":
       return {
         ...next,
