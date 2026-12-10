@@ -116,3 +116,45 @@ describe("denying over HTTP", () => {
     expect(existsSync(join(dir, "effects.log"))).toBe(false);
   });
 });
+
+describe("a duplicate delivery", () => {
+  it("returns 200 applied:false and appends nothing", async () => {
+    const run = cli(dir, "run.ts", ["job-dupe"], invoiceEnv);
+    const token = field(run.stdout, "token") as string;
+
+    const server = await startServer(dir);
+    try {
+      expect((await postSignal(server, token, { decision: "approve" })).status).toBe(200);
+      const afterFirst = eventTypes(dir, "job-dupe");
+
+      const second = await postSignal(server, token, { decision: "approve" });
+
+      expect(second.status).toBe(200);
+      expect(second.body).toEqual({ applied: false, jobId: "job-dupe" });
+      expect(eventTypes(dir, "job-dupe")).toEqual(afterFirst);
+    } finally {
+      await server.stop();
+    }
+
+    expect(eventTypes(dir, "job-dupe").filter((type) => type === "signalled")).toHaveLength(1);
+  });
+
+  it("cannot be overturned: a later deny on a spent token changes nothing", async () => {
+    const run = cli(dir, "run.ts", ["job-spent"], invoiceEnv);
+    const token = field(run.stdout, "token") as string;
+
+    const server = await startServer(dir);
+    try {
+      await postSignal(server, token, { decision: "approve" });
+      const late = await postSignal(server, token, { decision: "deny" });
+
+      expect(late.status).toBe(200);
+      expect(late.body).toEqual({ applied: false, jobId: "job-spent" });
+    } finally {
+      await server.stop();
+    }
+
+    const jobs = cli(dir, "jobs.ts", []);
+    expect(jobs.stdout).toMatch(/pending\s+job-spent\s+cursor=2/);
+  });
+});
