@@ -117,6 +117,24 @@ describe("denying over HTTP", () => {
   });
 });
 
+describe("while the job is suspended", () => {
+  it("holds no lease and the worker process is gone", () => {
+    const run = cli(dir, "run.ts", ["job-idle"], invoiceEnv);
+    expect(run.status).toBe(0);
+    expect(field(run.stdout, "status")).toBe("suspended");
+
+    const jobs = cli(dir, "jobs.ts", []);
+    expect(jobs.stdout).toMatch(/suspended\s+job-idle\s+cursor=1\s+lease=-/);
+
+    // The worker recorded on the claim is a real pid. Signal 0 asks the kernel whether it exists.
+    const timeline = cli(dir, "timeline.ts", ["job-idle"]);
+    const claimed = /worker=w_(\d+)/.exec(timeline.stdout);
+    expect(claimed).not.toBeNull();
+    const workerPid = Number(claimed?.[1]);
+    expect(() => process.kill(workerPid, 0)).toThrow();
+  });
+});
+
 describe("a duplicate delivery", () => {
   it("returns 200 applied:false and appends nothing", async () => {
     const run = cli(dir, "run.ts", ["job-dupe"], invoiceEnv);
