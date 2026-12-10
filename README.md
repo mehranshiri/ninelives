@@ -29,9 +29,9 @@ pnpm run:job job-1          # resumes and finishes the payout
 
 ## The workflow so far
 
-`validate_invoice -> human_approval -> issue_payout -> send_receipt`
+`validate_invoice -> human_approval -> issue_payout`
 
-The approval step suspends the run. In step 1 the payout and receipt steps write to local effect files so the journal can be checked against something outside the process.
+The approval gate suspends the run: the process exits and the job waits with a token and no lease until a signal arrives. The payout step writes to a local effect file, so the journal can be checked against something outside the process. A mock bank replaces it in ticket 03.
 
 ## Requirements
 
