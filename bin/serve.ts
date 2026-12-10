@@ -25,57 +25,68 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+async function handle(
+  request: IncomingMessage,
+  response: ServerResponse,
+  token: string,
+): Promise<void> {
+  let body: { decision?: unknown; note?: unknown };
+  try {
+    body = (await readBody(request)) as { decision?: unknown; note?: unknown };
+  } catch {
+    send(response, 400, { error: "body is not valid JSON" });
+    return;
+  }
+
+  const decision = body.decision;
+  if (decision !== "approve" && decision !== "deny") {
+    send(response, 400, { error: "decision must be approve or deny" });
+    return;
+  }
+
+  try {
+    const outcome = applySignal(
+      journal,
+      token,
+      decision satisfies Decision,
+      typeof body.note === "string" ? body.note : null,
+    );
+
+    if (outcome.kind === "unknown_token") {
+      send(response, 404, { error: "unknown token" });
+      return;
+    }
+    if (outcome.kind === "duplicate") {
+      send(response, 200, { applied: false, jobId: outcome.jobId });
+      return;
+    }
+    send(response, 200, { applied: true, jobId: outcome.jobId, status: outcome.status });
+  } catch (error) {
+    if (!(error instanceof ConflictError)) throw error;
+
+    // Two deliveries raced. If the other one spent the token, this is the ordinary
+    // duplicate case, not an error; anything else is a real conflict and stays loud.
+    const gate = journal.gateFor(token);
+    if (gate && journal.isSpent(gate.jobId, token)) {
+      send(response, 200, { applied: false, jobId: gate.jobId });
+      return;
+    }
+    send(response, 409, { error: error.message });
+  }
+}
+
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
-  const match = /^\/signals\/([^/]+)$/.exec(url.pathname);
-  const token = match?.[1];
+  const token = /^\/signals\/([^/]+)$/.exec(url.pathname)?.[1];
 
   if (request.method !== "POST" || token === undefined) {
     send(response, 404, { error: "not found" });
     return;
   }
 
-  void (async () => {
-    let body: { decision?: unknown; note?: unknown };
-    try {
-      body = (await readBody(request)) as { decision?: unknown; note?: unknown };
-    } catch {
-      send(response, 400, { error: "body is not valid JSON" });
-      return;
-    }
-
-    const decision = body.decision;
-    if (decision !== "approve" && decision !== "deny") {
-      send(response, 400, { error: "decision must be approve or deny" });
-      return;
-    }
-
-    try {
-      const outcome = applySignal(
-        journal,
-        token,
-        decision,
-        typeof body.note === "string" ? body.note : null,
-      );
-
-      if (outcome.kind === "unknown_token") {
-        send(response, 404, { error: "unknown token" });
-        return;
-      }
-      if (outcome.kind === "duplicate") {
-        send(response, 200, { applied: false, jobId: outcome.jobId });
-        return;
-      }
-      send(response, 200, { applied: true, jobId: outcome.jobId, status: outcome.status });
-    } catch (error) {
-      if (error instanceof ConflictError) {
-        // The job moved between the read and the append. Loud, not silent.
-        send(response, 409, { error: error.message });
-        return;
-      }
-      throw error;
-    }
-  })();
+  void handle(request, response, token).catch(() => {
+    if (!response.headersSent) send(response, 500, { error: "internal error" });
+  });
 });
 
 server.listen(port, "127.0.0.1", () => {
