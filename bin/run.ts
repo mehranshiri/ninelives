@@ -28,3 +28,15 @@ console.log("");
 console.log(`job       ${jobId}`);
 console.log(`status    ${state.status}`);
 console.log(`cursor    ${state.cursor}/${total}`);
+
+if (state.status === "suspended") {
+  // Both were minted at suspension time and live in the journal, never re-derived here.
+  const gate = journal
+    .read(jobId)
+    .filter((event) => event.type === "suspended")
+    .at(-1);
+  if (gate?.type === "suspended") {
+    console.log(`token     ${gate.token}`);
+    console.log(`proposal  ${JSON.stringify(gate.proposal)}`);
+  }
+}
