@@ -12,3 +12,6 @@ skills-lock.json
 .env.*
 *.log
 .DS_Store
+
+# local worktrees for agent runs
+.tmp/
