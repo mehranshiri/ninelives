@@ -63,6 +63,9 @@ describe("approving over HTTP", () => {
     expect(resume.status).toBe(0);
     expect(field(resume.stdout, "status")).toBe("done");
 
+    // A finished job is not being worked on, so it must not advertise a lease holder.
+    expect(cli(dir, "jobs.ts", []).stdout).toMatch(/done\s+job-approve\s+cursor=3\s+lease=-/);
+
     expect(eventTypes(dir, "job-approve")).toEqual([
       "job_created",
       "job_claimed",

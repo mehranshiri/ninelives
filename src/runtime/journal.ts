@@ -115,10 +115,12 @@ export class Journal {
           )
           .run(jobId, next.status, next.cursor, next.reason, at, at);
       } else {
-        // A suspended job is not being worked on, so it holds no lease and consumes no worker.
+        // A lease means "a worker is working on this right now". Anything that takes the job out
+        // of running, whether suspension, completion, or a denial, must release it, otherwise
+        // `jobs` advertises a lease holder for work nobody is doing.
         const result = this.db
           .prepare(
-            next.status === "suspended"
+            next.status !== "running"
               ? `UPDATE jobs
                  SET status = ?, cursor = ?, reason = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL
                  WHERE id = ? AND status = ?`
