@@ -1,4 +1,4 @@
-export type Status = "pending" | "running" | "suspended" | "done";
+export type Status = "pending" | "running" | "suspended" | "failed" | "done";
 
 export type StepSpec = { name: string; kind: "task" | "approval" };
 
@@ -35,6 +35,16 @@ export type EventBody =
       step: string;
       token: string;
       proposal: unknown;
+    }
+  // The only way out of suspension. The decision is recorded in the log so the fold never
+  // has to ask anyone anything, and the token here marks the gate as spent.
+  | {
+      type: "signalled";
+      stepIndex: number;
+      step: string;
+      token: string;
+      decision: "approve" | "deny";
+      note: string | null;
     }
   | { type: "job_finished"; output: unknown };
 

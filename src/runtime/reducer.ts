@@ -61,6 +61,13 @@ export function reduce(state: JobState, event: Event): JobState {
       // The gate sits at the cursor. Nothing advances until a signal arrives.
       return { ...next, status: "suspended" };
 
+    case "signalled":
+      // Approval hands the job back to the pool as pending, so any worker can resume it.
+      // A denial is final: the gate and everything after it never run.
+      return event.decision === "approve"
+        ? { ...next, status: "pending", cursor: event.stepIndex + 1 }
+        : { ...next, status: "failed" };
+
     case "job_finished":
       return {
         ...next,

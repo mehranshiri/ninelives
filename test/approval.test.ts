@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cli, field } from "./helpers";
+import { cli, eventTypes, field, postSignal, startServer } from "./helpers";
 
 /**
  * Seam: the process boundary. A run is driven by the CLI, a signal is delivered over real
@@ -37,5 +37,43 @@ describe("the suspension payload", () => {
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     expect(JSON.parse(field(run.stdout, "proposal") ?? "null")).toEqual(INVOICE);
+  });
+});
+
+describe("approving over HTTP", () => {
+  it("returns 200, sets the job back to pending, and a later run finishes it", async () => {
+    const run = cli(dir, "run.ts", ["job-approve"], invoiceEnv);
+    expect(run.status).toBe(0);
+    const token = field(run.stdout, "token") as string;
+
+    const server = await startServer(dir);
+    try {
+      const response = await postSignal(server, token, { decision: "approve" });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ applied: true, jobId: "job-approve", status: "pending" });
+    } finally {
+      await server.stop();
+    }
+
+    const jobs = cli(dir, "jobs.ts", []);
+    expect(jobs.stdout).toMatch(/pending\s+job-approve\s+cursor=2/);
+
+    const resume = cli(dir, "run.ts", ["job-approve"], invoiceEnv);
+    expect(resume.status).toBe(0);
+    expect(field(resume.stdout, "status")).toBe("done");
+
+    expect(eventTypes(dir, "job-approve")).toEqual([
+      "job_created",
+      "job_claimed",
+      "step_started",
+      "step_succeeded",
+      "suspended",
+      "signalled",
+      "job_claimed",
+      "step_started",
+      "step_succeeded",
+      "job_finished",
+    ]);
   });
 });

@@ -10,6 +10,7 @@
   },
   "scripts": {
     "run:job": "tsx bin/run.ts",
+    "signals": "tsx bin/serve.ts",
     "timeline": "tsx bin/timeline.ts",
     "jobs": "tsx bin/jobs.ts",
     "typecheck": "tsc --noEmit",
