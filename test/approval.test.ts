@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cli, eventTypes, field, postSignal, startServer } from "./helpers";
+import { bankLedger, cli, eventTypes, field, postSignal, startBank, startServer } from "./helpers";
 
 /**
  * Seam: the process boundary. A run is driven by the CLI, a signal is delivered over real
@@ -59,7 +59,16 @@ describe("approving over HTTP", () => {
     const jobs = cli(dir, "jobs.ts", []);
     expect(jobs.stdout).toMatch(/pending\s+job-approve\s+cursor=2/);
 
-    const resume = cli(dir, "run.ts", ["job-approve"], invoiceEnv);
+    // The payout step now charges a bank, so one has to be running to finish the job.
+    const bank = await startBank(dir);
+    let resume: ReturnType<typeof cli>;
+    try {
+      resume = cli(dir, "run.ts", ["job-approve"], invoiceEnv);
+      expect((await bankLedger(bank.url, "job-approve")).charges).toHaveLength(1);
+    } finally {
+      await bank.stop();
+    }
+
     expect(resume.status).toBe(0);
     expect(field(resume.stdout, "status")).toBe("done");
 
@@ -104,7 +113,16 @@ describe("denying over HTTP", () => {
     expect(jobs.stdout).toMatch(/failed\s+job-deny\s+cursor=1\s+reason=denied/);
 
     // The job is parked, so the same command does not start the payout either.
-    const resume = cli(dir, "run.ts", ["job-deny"], invoiceEnv);
+    const bank = await startBank(dir);
+    let resume: ReturnType<typeof cli>;
+    try {
+      resume = cli(dir, "run.ts", ["job-deny"], invoiceEnv);
+      // Nothing was charged, because the step that would have charged never ran.
+      expect((await bankLedger(bank.url, "job-deny")).charges).toHaveLength(0);
+    } finally {
+      await bank.stop();
+    }
+
     expect(resume.status).toBe(0);
     expect(field(resume.stdout, "status")).toBe("failed");
 
@@ -116,7 +134,6 @@ describe("denying over HTTP", () => {
       "suspended",
       "signalled",
     ]);
-    expect(existsSync(join(dir, "effects.log"))).toBe(false);
   });
 });
 

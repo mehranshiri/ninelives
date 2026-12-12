@@ -1,5 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,7 +20,6 @@ function cli(script: string, args: string[]): SpawnSyncReturns<string> {
     env: {
       ...process.env,
       NINELIVES_DB: join(dir, "ninelives.db"),
-      NINELIVES_EFFECTS: join(dir, "effects.log"),
       NINELIVES_OUTBOX: join(dir, "outbox.log"),
     },
   });
@@ -58,7 +57,6 @@ describe("a run that reaches the approval gate", () => {
       "step_succeeded",
       "suspended",
     ]);
-    expect(existsSync(join(dir, "effects.log"))).toBe(false);
   });
 });
 

@@ -1,11 +1,9 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { BankError, httpBank } from "../bank/client";
+import type { Receipt } from "../bank/protocol";
 import type { Plan } from "../runtime/events";
 import { TerminalError, type StepFn, type Workflow } from "../runtime/runner";
 
 export type Invoice = { invoiceId: string; vendor: string; amountCents: number };
-
-export type PayoutPaths = { effects: string };
 
 const PLAN: Plan = {
   name: "vendor-payout",
@@ -15,11 +13,6 @@ const PLAN: Plan = {
     { name: "issue_payout", kind: "task" },
   ],
 };
-
-function appendEffect(path: string, record: unknown): void {
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${JSON.stringify(record)}\n`);
-}
 
 function asInvoice(input: unknown): Invoice {
   const value = input as Partial<Invoice> | null;
@@ -42,30 +35,41 @@ function asInvoice(input: unknown): Invoice {
 }
 
 /**
- * The payout step writes a local file effect in this ticket. A bank process that owns
- * idempotency keys replaces it in ticket 03.
+ * The payout step charges the bank and journals the receipt the bank returned. The key is
+ * the context's key, derived from the job and the step's position, so a retry after a
+ * failure or a crash presents the same key and is absorbed instead of charging twice.
  */
-export function payoutWorkflow(paths: PayoutPaths): Workflow {
+export function payoutWorkflow(bankUrl: string): Workflow {
+  const bank = httpBank(bankUrl);
+
   const validate: StepFn = async (ctx) => ({ output: asInvoice(ctx.input), receiptId: null });
 
   const payout: StepFn = async (ctx) => {
     const invoice = asInvoice(ctx.input);
-    const receiptId = `rcpt_${ctx.key.slice(0, 12)}`;
-    appendEffect(paths.effects, {
-      key: ctx.key,
-      receiptId,
-      invoiceId: invoice.invoiceId,
-      amountCents: invoice.amountCents,
-    });
-    return {
-      output: { receiptId, invoiceId: invoice.invoiceId, amountCents: invoice.amountCents },
-      receiptId,
-    };
+
+    let receipt: Receipt;
+    try {
+      receipt = await bank.charge({
+        key: ctx.key,
+        jobId: ctx.jobId,
+        step: ctx.step,
+        invoiceId: invoice.invoiceId,
+        vendor: invoice.vendor,
+        amountCents: invoice.amountCents,
+      });
+    } catch (error) {
+      // A 4xx means the request is wrong, so retrying it is waste. Anything else is the bank
+      // being briefly unavailable, and the runner retries it with the same key.
+      if (error instanceof BankError && !error.retryable) throw new TerminalError(error.message);
+      throw error;
+    }
+
+    return { output: receipt, receiptId: receipt.receiptId };
   };
 
   return { plan: PLAN, steps: { validate_invoice: validate, issue_payout: payout } };
 }
 
-export function defaultPaths(): PayoutPaths {
-  return { effects: process.env.NINELIVES_EFFECTS ?? ".data/effects.log" };
+export function defaultBankUrl(): string {
+  return process.env.NINELIVES_BANK_URL ?? "http://127.0.0.1:4310";
 }
