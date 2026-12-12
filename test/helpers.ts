@@ -8,12 +8,26 @@ import { join } from "node:path";
 
 const tsx = join(process.cwd(), "node_modules", ".bin", "tsx");
 
+/**
+ * The bank a test started, if any. A CLI run reaches the payout step through HTTP, so a test
+ * that expects a job to finish must start one first. Until then the URL points at a closed
+ * port, which fails fast instead of hanging.
+ */
+let bankUrl: string | null = null;
+
 function baseEnv(dir: string): NodeJS.ProcessEnv {
+  const inherited = { ...process.env };
+
+  // These two knobs belong to the mock bank and are set per test. Inheriting them from a
+  // developer's shell would let a stray export change what a test proves, so they are dropped.
+  delete inherited.MOCK_BANK_FAIL_ONCE;
+  delete inherited.MOCK_BANK_LATENCY_MS;
+
   return {
-    ...process.env,
+    ...inherited,
     NINELIVES_DB: join(dir, "ninelives.db"),
-    NINELIVES_EFFECTS: join(dir, "effects.log"),
     NINELIVES_OUTBOX: join(dir, "outbox.log"),
+    NINELIVES_BANK_URL: bankUrl ?? "http://127.0.0.1:1",
   };
 }
 
@@ -50,13 +64,13 @@ export function field(stdout: string, key: string): string | null {
 export type ServerHandle = { url: string; stop: () => Promise<void> };
 
 /**
- * The signal endpoint is its own process, so a test drives it over real HTTP and kills it
- * afterwards. Port 0 lets the OS pick, and the child reports the URL it got.
+ * Spawn a process that reports the URL it bound on stdout, and hand back that URL.
+ * Port 0 lets the OS pick, so tests never collide with a stray server.
  */
-export function startServer(dir: string): Promise<ServerHandle> {
-  const child = spawn(tsx, [join("bin", "serve.ts")], {
+function spawnListening(script: string, env: NodeJS.ProcessEnv): Promise<ServerHandle> {
+  const child = spawn(tsx, [join("bin", script)], {
     cwd: process.cwd(),
-    env: { ...baseEnv(dir), NINELIVES_PORT: "0" },
+    env,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -78,8 +92,16 @@ export function startServer(dir: string): Promise<ServerHandle> {
     child.stderr.on("data", (chunk: string) => {
       output += chunk;
     });
-    child.once("exit", (code) => reject(new Error(`signal server exited ${code}: ${output}`)));
+    child.once("exit", (code) => reject(new Error(`${script} exited ${code}: ${output}`)));
   });
+}
+
+/**
+ * The signal endpoint is its own process, so a test drives it over real HTTP and kills it
+ * afterwards.
+ */
+export function startServer(dir: string): Promise<ServerHandle> {
+  return spawnListening("serve.ts", { ...baseEnv(dir), NINELIVES_PORT: "0" });
 }
 
 export type SignalResponse = { status: number; body: Record<string, unknown> };
@@ -94,5 +116,61 @@ export async function postSignal(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+/**
+ * The mock bank is a process with its own database, so a test that wants a finished job has
+ * to run one, and the CLI finds it through `NINELIVES_BANK_URL`.
+ */
+export async function startBank(
+  dir: string,
+  env: Record<string, string> = {},
+): Promise<ServerHandle> {
+  const bank = await spawnListening("bank.ts", {
+    ...baseEnv(dir),
+    NINELIVES_BANK_DB: join(dir, "bank.db"),
+    NINELIVES_BANK_PORT: "0",
+    ...env,
+  });
+
+  bankUrl = bank.url;
+  return {
+    url: bank.url,
+    stop: async () => {
+      bankUrl = null;
+      await bank.stop();
+    },
+  };
+}
+
+export type BankResponse = { status: number; body: Record<string, unknown> };
+
+/** POST /charges, the way the runtime calls it. */
+export async function bankCharge(url: string, request: unknown): Promise<BankResponse> {
+  const response = await fetch(`${url}/charges`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+/** GET /ledger?job=, the witness view a reviewer would ask for. */
+export async function bankLedger(
+  url: string,
+  jobId: string,
+): Promise<{ status: number; charges: Array<Record<string, unknown>> }> {
+  const response = await fetch(`${url}/ledger?job=${encodeURIComponent(jobId)}`);
+  const body = (await response.json()) as { charges?: Array<Record<string, unknown>> };
+  return { status: response.status, charges: body.charges ?? [] };
+}
+
+/** GET /ledger/:key, charge plus every attempt the bank recorded for that key. */
+export async function bankKey(
+  url: string,
+  key: string,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await fetch(`${url}/ledger/${encodeURIComponent(key)}`);
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
