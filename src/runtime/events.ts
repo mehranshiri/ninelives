@@ -27,6 +27,16 @@ export type EventBody =
       output: unknown;
       receiptId: string | null;
     }
+  // An attempt ended without an effect. The key is not repeated here because it is already
+  // in the matching `step_started`; this event only says the attempt produced nothing.
+  | {
+      type: "step_failed";
+      stepIndex: number;
+      step: string;
+      attempt: number;
+      error: string;
+      retryable: boolean;
+    }
   // An approval gate is a suspension, not a wait: the run loop stops and the process exits.
   // Token and proposal are minted once, here, so the reducer stays a pure fold of the log.
   | {

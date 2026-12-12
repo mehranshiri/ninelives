@@ -15,6 +15,7 @@ const LEGAL = {
     "job_claimed",
     "step_started",
     "step_succeeded",
+    "step_failed",
     "suspended",
     "job_finished",
   ]),

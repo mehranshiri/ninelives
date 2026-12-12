@@ -60,6 +60,11 @@ export function reduce(state: JobState, event: Event): JobState {
       };
     }
 
+    case "step_failed":
+      // A failed attempt is not a transition: the step is still in flight, and the cursor
+      // must not move, otherwise the retry would run a step past the one that failed.
+      return next;
+
     case "suspended":
       // The gate sits at the cursor. Nothing advances until a signal arrives.
       return { ...next, status: "suspended" };
