@@ -9,4 +9,4 @@ There is no crash event and no `crashed` status. A `kill -9` simply leaves `step
 
 ## Consequences
 
-`running` is ambiguous: it means either "a worker is on it" or "a worker died recently". The only evidence separating the two is the lease deadline, so a job cannot be declared dead faster than the lease expires. This is also why a crash consumes no retry budget: it produces no `step_failed`.
+`running` is ambiguous: it means either "a worker is on it" or "a worker died recently". The only evidence separating the two is the lease deadline, so a job cannot be declared dead faster than the lease expires. Because a crash leaves only an intent, an Attempt is counted when `step_started` is journaled: a crash after that point consumes one, while a crash before it consumes none.

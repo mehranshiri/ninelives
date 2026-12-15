@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Event, EventBody, Plan } from "../src/runtime/events";
-import { initialState, reduce } from "../src/runtime/reducer";
+import { canRetry, initialState, reduce } from "../src/runtime/reducer";
 
 /**
  * Seam: the pure reducer. No mocks, no I/O, no clock, no randomness. The expected statuses
@@ -20,15 +20,24 @@ function event(seq: number, body: EventBody): Event {
   return { ...body, jobId: "job", seq, at: "2026-01-01T00:00:00.000Z" } as Event;
 }
 
-function fold(...bodies: EventBody[]) {
-  const state = bodies
+function foldState(...bodies: EventBody[]) {
+  return bodies
     .map((body, index) => event(index + 1, body))
     .reduce(reduce, initialState("job"));
+}
+
+function fold(...bodies: EventBody[]) {
+  const state = foldState(...bodies);
   return { status: state.status, cursor: state.cursor, reason: state.reason };
 }
 
 const CREATED: EventBody = { type: "job_created", plan: PLAN, input: null };
 const CLAIMED: EventBody = { type: "job_claimed", worker: "w_1", leaseUntil: "2026-01-01T00:00:10.000Z" };
+const CLAIMED_AGAIN: EventBody = {
+  type: "job_claimed",
+  worker: "w_2",
+  leaseUntil: "2026-01-01T00:00:20.000Z",
+};
 const VALIDATED: EventBody = {
   type: "step_succeeded",
   stepIndex: 0,
@@ -99,4 +108,60 @@ describe("the state machine", () => {
       expect(fold(...testCase.events)).toEqual(testCase.expected);
     });
   }
+});
+
+describe("the retry budget", () => {
+  const started = (attempt: number): EventBody => ({
+    type: "step_started",
+    stepIndex: 0,
+    step: "validate_invoice",
+    key: "key-0",
+    attempt,
+    request: null,
+  });
+  const failed = (attempt: number): EventBody => ({
+    type: "step_failed",
+    stepIndex: 0,
+    step: "validate_invoice",
+    attempt,
+    error: "boom",
+    retryable: true,
+  });
+
+  it("spends an Attempt when step_started is journaled", () => {
+    const state = foldState(CREATED, CLAIMED, started(1));
+
+    expect(state.attempts).toEqual({ "0": 1 });
+    expect(canRetry(state, 0)).toBe(true);
+  });
+
+  it("leaves the count alone on step_failed and step_succeeded", () => {
+    const failedState = foldState(CREATED, CLAIMED, started(1), failed(1));
+    expect(failedState.attempts).toEqual({ "0": 1 });
+
+    const succeededState = foldState(CREATED, CLAIMED, started(1), VALIDATED);
+    expect(succeededState.attempts).toEqual({ "0": 1 });
+  });
+
+  it("allows three Attempts and refuses a fourth", () => {
+    const fresh = foldState(CREATED, CLAIMED);
+    expect(canRetry(fresh, 0)).toBe(true);
+
+    const one = foldState(CREATED, CLAIMED, started(1));
+    expect(canRetry(one, 0)).toBe(true);
+
+    const two = foldState(CREATED, CLAIMED, started(1), started(2));
+    expect(canRetry(two, 0)).toBe(true);
+
+    const three = foldState(CREATED, CLAIMED, started(1), started(2), started(3));
+    expect(three.attempts).toEqual({ "0": 3 });
+    expect(canRetry(three, 0)).toBe(false);
+  });
+
+  it("counts a crashed execution, with no outcome before the next claim", () => {
+    const state = foldState(CREATED, CLAIMED, started(1), CLAIMED_AGAIN, started(2));
+
+    expect(state.attempts).toEqual({ "0": 2 });
+    expect(canRetry(state, 0)).toBe(true);
+  });
 });

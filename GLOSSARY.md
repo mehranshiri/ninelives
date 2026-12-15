@@ -27,8 +27,12 @@ One execution of a **Job** by a **Worker**. A job may be run many times and fini
 _Avoid_: invocation, execution, session
 
 **Attempt**:
-One execution of a single **Step**. A crash that journals no outcome consumes none.
+One execution of a single **Step**. An Attempt is counted from the moment the Step starts, so one that dies with its process still consumes the **Retry budget**.
 _Avoid_: try; a retry is the attempt that follows a failure, not an attempt itself
+
+**Retry budget**:
+The Attempts a single **Step** may consume before its **Job** parks. It is part of a **Fold** of the **Journal**, never stored on its own.
+_Avoid_: retry count, attempts left
 
 ## Journal
 

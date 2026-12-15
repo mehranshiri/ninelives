@@ -102,9 +102,9 @@ Five states. The transition function is a pure fold, and the reducer takes no cl
 | new | `job_created` | pending | creates the row |
 | pending | `job_claimed` | running | atomic, writes lease |
 | running | `job_claimed` | running | only when the previous lease expired |
-| running | `step_started` | running | intent recorded before the effect |
+| running | `step_started` | running | intent recorded before the effect; consumes an Attempt |
 | running | `step_succeeded` | running | advances cursor, stores output and receipt |
-| running | `step_failed` | running | increments the attempt count for that step |
+| running | `step_failed` | running | records the failed Attempt, already counted at `step_started` |
 | running | `suspended` | suspended | writes token and proposal, releases lease |
 | running | `job_finished` | done | cursor reached the end of the plan |
 | running | `job_failed` | failed | terminal error or attempts exhausted |
@@ -126,9 +126,9 @@ Illegal transitions raise a conflict error rather than being ignored, and the st
 
 ### Retries and parking
 
-- Attempts are **derived**, not stored: the count of `step_failed` events for `(job, step)` since the last `job_retried` naming that step.
+- Attempts are **derived**, not stored: the count of `step_started` events for `(job, step)` since the last `job_retried` naming that step.
 - Three attempts total, backoff `50ms * 2^(n-1)` capped at 2s, jitter included.
-- A crash consumes no attempt budget, because it produces no `step_failed`.
+- An Attempt is counted when its `step_started` is journaled, so a crash after that point consumes one; a crash before it consumes none.
 - Terminal error, or the third failure, appends `job_failed` with reason `terminal` or `retries_exhausted`, and parks the job as `failed`.
 - `retry <job>` appends `job_retried`, resets that step's budget, and returns the job to `pending`. Keys are unchanged, so recovery is still duplicate-free.
 - The failed list is the dead letter view. There is no separate queue.
@@ -250,7 +250,7 @@ Guaranteed under the assumptions named below:
 - Every external effect is applied at most once per step across any number of crashes and retries, given a receiver that honors idempotency keys.
 - After any process death, the cached status, cursor, and reason equal the fold of the journal.
 - A denied approval never executes the steps after the gate.
-- A crash never consumes the retry budget; only a `step_failed` does.
+- An Attempt is counted when its `step_started` is journaled: a crash after that point consumes one, and a crash before it consumes none.
 
 Not guaranteed, and stated plainly in the README:
 

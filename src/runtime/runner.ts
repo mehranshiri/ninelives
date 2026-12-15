@@ -1,4 +1,4 @@
-import type { JobState } from "./reducer";
+import { canRetry, type JobState } from "./reducer";
 import type { Journal } from "./journal";
 import { idempotencyKey } from "./keys";
 import type { Plan } from "./events";
@@ -36,9 +36,6 @@ export type RunOptions = {
   leaseMs?: number;
 };
 
-/** Three attempts total. A crash consumes none, because a crash journals no failure. */
-const MAX_ATTEMPTS = 3;
-
 /** 50ms doubling, capped at 2s, with jitter so two workers do not retry in lockstep. */
 function backoffMs(attempt: number): number {
   const base = Math.min(2_000, 50 * 2 ** (attempt - 1));
@@ -52,9 +49,10 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Runs one step until it succeeds, fails terminally, or spends its attempts. Every attempt
- * recomputes nothing: it reuses the key it was handed, which is what makes the retry
- * indistinguishable from the first call at the receiver.
+ * Runs one step until it succeeds, fails terminally, or spends its retry budget. The budget
+ * is read from the fold on every Attempt, so a crash after `step_started` cannot erase it.
+ * Every Attempt reuses the key it was handed, which makes the retry indistinguishable from
+ * the first call at the receiver.
  */
 async function attemptStep(
   journal: Journal,
@@ -62,7 +60,13 @@ async function attemptStep(
   base: Omit<StepContext, "attempt">,
   run: StepFn,
 ): Promise<StepResult> {
-  for (let attempt = 1; ; attempt += 1) {
+  for (;;) {
+    const state = journal.fold(jobId);
+    if (!canRetry(state, base.stepIndex)) {
+      throw new Error(`step ${base.step} spent its retry budget`);
+    }
+    const attempt = (state.attempts[String(base.stepIndex)] ?? 0) + 1;
+
     // Journaled before the call, so a crash leaves an intent carrying the key the retry reuses.
     journal.append(jobId, {
       type: "step_started",
@@ -96,7 +100,7 @@ async function attemptStep(
 
       // Parking a job that spent its budget is ticket 04. Until then the failure is journaled
       // and rethrown, so nothing claims a step that produced no effect had succeeded.
-      if (!retryable || attempt >= MAX_ATTEMPTS) throw error;
+      if (!retryable || !canRetry(journal.fold(jobId), base.stepIndex)) throw error;
       await sleep(backoffMs(attempt));
     }
   }
