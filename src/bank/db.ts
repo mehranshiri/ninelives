@@ -22,9 +22,9 @@ CREATE TABLE IF NOT EXISTS charges (
   created_at   TEXT NOT NULL
 );
 
--- Append-only. One row per call that reached the bank, including the ones that committed
--- nothing, so a replay is visible as evidence rather than inferred from a counter.
-CREATE TABLE IF NOT EXISTS attempts (
+-- Append-only. One Bank attempt per call that reached the bank, including the ones that
+-- committed nothing, so a replay is visible as evidence rather than inferred from a counter.
+CREATE TABLE IF NOT EXISTS bank_attempts (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,
   key     TEXT NOT NULL,
   outcome TEXT NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 );
 
 CREATE INDEX IF NOT EXISTS charges_by_job ON charges (job_id);
-CREATE INDEX IF NOT EXISTS attempts_by_key ON attempts (key, id);
+CREATE INDEX IF NOT EXISTS bank_attempts_by_key ON bank_attempts (key, id);
 `;
 
 export function openBankDb(path: string): BankDb {

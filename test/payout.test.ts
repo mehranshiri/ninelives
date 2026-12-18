@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  bankCharge,
   bankLedger,
   cli,
   eventTypes,
@@ -85,8 +86,29 @@ describe("a payout the bank fails once", () => {
       expect(ledger.charges).toHaveLength(1);
       expect(timeline.stdout).toContain(`receipt=${ledger.charges[0]?.receiptId}`);
 
-      // No local file stands in for the payment effect.
+      // No local file stands in for the charge.
       expect(existsSync(join(dir, "effects.log"))).toBe(false);
+    } finally {
+      await bank.stop();
+    }
+  });
+
+  it("counts an extra charge the journal never recorded", async () => {
+    const bank = await startBank(dir);
+    try {
+      await runToDone("job-witness");
+
+      const extra = await bankCharge(bank.url, {
+        key: "extra-key-not-in-the-journal",
+        jobId: "job-witness",
+        step: "issue_payout",
+        ...INVOICE,
+      });
+      expect(extra.status).toBe(201);
+
+      const rerun = cli(dir, "run.ts", ["job-witness"], invoiceEnv);
+      expect(rerun.status).toBe(0);
+      expect(rerun.stdout.trimEnd().split("\n").at(-1)).toBe("EFFECTS bank=2 expected=1");
     } finally {
       await bank.stop();
     }

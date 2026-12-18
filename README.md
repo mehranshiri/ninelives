@@ -35,7 +35,7 @@ pnpm run:job job-1          # resumes and finishes the payout
 
 `validate_invoice -> human_approval -> issue_payout`
 
-The approval gate suspends the run: the process exits and the job waits with a token and no lease until a signal arrives. The payout step charges the bank and journals the receipt it got back. There is no local file standing in for the payment: the effect lives in the bank's ledger, in another process, in another database.
+The approval gate suspends the run: the process exits and the job waits with a token and no lease until a signal arrives. The payout step charges the bank and journals the receipt it got back. There is no local file standing in for the charge: the effect lives in the bank's ledger, in another process, in another database.
 
 ## Charging the payout
 
@@ -57,13 +57,13 @@ The last line of a finished run is the proof:
 EFFECTS bank=1 expected=1
 ```
 
-`expected` is the number of succeeded steps carrying a receipt in the journal; `bank` is how many of those keys the bank's ledger holds a charge for. They are read from two databases on purpose, so agreement is evidence rather than a claim the runtime makes about itself. If the bank is unreachable the line reads `bank=unavailable`, because a down witness is not a failed job.
+`expected` is the number of succeeded steps carrying a receipt in the journal; `bank` is how many charges the bank's ledger holds for the job. They are read from two databases on purpose, so agreement is evidence rather than a claim the runtime makes about itself. If the bank is unreachable the line reads `bank=unavailable`, because a down witness is not a failed job.
 
 Ask the bank directly:
 
 ```sh
 curl 'localhost:4310/ledger?job=job-1'   # the charges
-curl localhost:4310/ledger/$KEY          # one charge plus every attempt: charged, replayed, failed
+curl localhost:4310/ledger/$KEY          # one charge plus every Bank attempt: charged, replayed, failed
 ```
 
 ## Requirements

@@ -20,7 +20,7 @@ function cli(script: string, args: string[]): SpawnSyncReturns<string> {
     env: {
       ...process.env,
       NINELIVES_DB: join(dir, "ninelives.db"),
-      NINELIVES_OUTBOX: join(dir, "outbox.log"),
+      NINELIVES_EFFECTS: join(dir, "effects.log"),
     },
   });
 }

@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { openBankDb } from "../src/bank/db";
 import {
-  attemptsFor,
+  bankAttemptsFor,
   charge,
   chargesForJob,
   findCharge,
   KeyReuseError,
-  recordAttempt,
+  recordBankAttempt,
 } from "../src/bank/ledger";
 import type { ChargeRequest } from "../src/bank/protocol";
 
@@ -77,7 +77,7 @@ async function handleCharge(
 
   if (failOnce && !failedOnce.has(chargeRequest.key)) {
     failedOnce.add(chargeRequest.key);
-    recordAttempt(db, chargeRequest.key, "failed");
+    recordBankAttempt(db, chargeRequest.key, "failed");
     send(response, 503, { error: "forced first failure", retryable: true });
     return;
   }
@@ -134,7 +134,7 @@ const server = createServer((request, response) => {
       send(response, 404, { error: "unknown key" });
       return;
     }
-    send(response, 200, { charge: found, attempts: attemptsFor(db, key) });
+    send(response, 200, { charge: found, bankAttempts: bankAttemptsFor(db, key) });
     return;
   }
 

@@ -44,7 +44,7 @@ describe("charging a key", () => {
     }
   });
 
-  it("records every attempt, so a replay is evidence rather than an inference", async () => {
+  it("records every Bank attempt, so a replay is evidence rather than an inference", async () => {
     const bank = await startBank(dir);
     try {
       await bankCharge(bank.url, charge);
@@ -54,7 +54,7 @@ describe("charging a key", () => {
       const detail = await bankKey(bank.url, KEY);
 
       expect(detail.status).toBe(200);
-      expect(detail.body.attempts).toEqual([
+      expect(detail.body.bankAttempts).toEqual([
         expect.objectContaining({ key: KEY, outcome: "charged" }),
         expect.objectContaining({ key: KEY, outcome: "replayed" }),
         expect.objectContaining({ key: KEY, outcome: "replayed" }),
@@ -76,6 +76,23 @@ describe("charging a key", () => {
       const ledger = await bankLedger(bank.url, charge.jobId);
       expect(ledger.charges).toHaveLength(1);
       expect(ledger.charges[0]?.amountCents).toBe(INVOICE.amountCents);
+    } finally {
+      await bank.stop();
+    }
+  });
+
+  it("refuses the same key with the same amount but a different vendor", async () => {
+    const bank = await startBank(dir);
+    try {
+      await bankCharge(bank.url, charge);
+
+      const mismatched = await bankCharge(bank.url, { ...charge, vendor: "Globex" });
+
+      expect(mismatched.status).toBe(409);
+      expect(mismatched.body.fields).toContain("vendor");
+      const ledger = await bankLedger(bank.url, charge.jobId);
+      expect(ledger.charges).toHaveLength(1);
+      expect(ledger.charges[0]?.vendor).toBe(INVOICE.vendor);
     } finally {
       await bank.stop();
     }
@@ -108,7 +125,7 @@ describe("MOCK_BANK_FAIL_ONCE", () => {
       expect(ledger.charges).toHaveLength(1);
 
       const detail = await bankKey(bank.url, KEY);
-      expect(detail.body.attempts).toEqual([
+      expect(detail.body.bankAttempts).toEqual([
         expect.objectContaining({ outcome: "failed" }),
         expect.objectContaining({ outcome: "charged" }),
       ]);

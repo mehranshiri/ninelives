@@ -34,14 +34,13 @@ export function effectsOf(events: Event[]): Effect[] {
  * that is down is not a failed job, so callers must not treat that case as an error.
  */
 export async function effectsLine(journal: Journal, jobId: string, bankUrl: string): Promise<string> {
-  const effects = effectsOf(journal.read(jobId));
-  const expected = effects.length;
+  const expected = effectsOf(journal.read(jobId)).length;
 
   try {
+    // Every charge the ledger holds for this job counts, journaled or not, so an extra
+    // charge the journal never recorded shows up as a disagreement rather than hiding.
     const ledger = await chargesForJob(bankUrl, jobId);
-    const keys = new Set(effects.map((effect) => effect.key).filter((key) => key !== null));
-    const bank = ledger.charges.filter((charge) => keys.has(charge.key)).length;
-    return `EFFECTS bank=${bank} expected=${expected}`;
+    return `EFFECTS bank=${ledger.charges.length} expected=${expected}`;
   } catch {
     return `EFFECTS bank=unavailable expected=${expected}`;
   }

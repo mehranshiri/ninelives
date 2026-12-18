@@ -1,9 +1,7 @@
 import { BankError, httpBank } from "../bank/client";
-import type { Receipt } from "../bank/protocol";
+import type { Invoice, Receipt } from "../bank/protocol";
 import type { Plan } from "../runtime/events";
 import { TerminalError, type StepFn, type Workflow } from "../runtime/runner";
-
-export type Invoice = { invoiceId: string; vendor: string; amountCents: number };
 
 const PLAN: Plan = {
   name: "vendor-payout",

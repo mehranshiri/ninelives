@@ -153,6 +153,16 @@ export async function runJob(options: RunOptions, jobId: string): Promise<JobSta
     // Derived from position, so a retry and a resume after a crash both land on this key.
     const key = idempotencyKey(jobId, state.cursor, spec.name);
 
+    // A changed derivation would present a fresh key and charge twice. Drift is a bug, so
+    // refuse before journaling another intent or running anything.
+    for (const event of journal.read(jobId)) {
+      if (event.type === "step_started" && event.stepIndex === state.cursor && event.key !== key) {
+        throw new Error(
+          `idempotency key drift on step ${spec.name} at [${state.cursor}]: journal has ${event.key}, recomputed ${key}`,
+        );
+      }
+    }
+
     await attemptStep(
       journal,
       jobId,

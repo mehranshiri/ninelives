@@ -26,7 +26,7 @@ function baseEnv(dir: string): NodeJS.ProcessEnv {
   return {
     ...inherited,
     NINELIVES_DB: join(dir, "ninelives.db"),
-    NINELIVES_OUTBOX: join(dir, "outbox.log"),
+    NINELIVES_EFFECTS: join(dir, "effects.log"),
     NINELIVES_BANK_URL: bankUrl ?? "http://127.0.0.1:1",
   };
 }
@@ -166,7 +166,7 @@ export async function bankLedger(
   return { status: response.status, charges: body.charges ?? [] };
 }
 
-/** GET /ledger/:key, charge plus every attempt the bank recorded for that key. */
+/** GET /ledger/:key, charge plus every Bank attempt the bank recorded for that key. */
 export async function bankKey(
   url: string,
   key: string,

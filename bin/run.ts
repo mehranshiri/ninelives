@@ -1,8 +1,9 @@
+import type { Invoice } from "../src/bank/protocol";
 import { openDb } from "../src/runtime/db";
 import { effectsLine } from "../src/runtime/effects";
 import { Journal } from "../src/runtime/journal";
 import { runJob } from "../src/runtime/runner";
-import { defaultBankUrl, payoutWorkflow, type Invoice } from "../src/workflow/payout";
+import { defaultBankUrl, payoutWorkflow } from "../src/workflow/payout";
 
 const jobId = process.argv[2] ?? `job_${Date.now().toString(36)}`;
 const db = openDb(process.env.NINELIVES_DB ?? ".data/ninelives.db");
