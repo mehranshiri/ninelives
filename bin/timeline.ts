@@ -12,6 +12,12 @@ function describe(event: Event): string {
       return `[${event.stepIndex}] ${event.step} attempt=${event.attempt} key=${event.key.slice(0, 8)}`;
     case "step_succeeded":
       return `[${event.stepIndex}] receipt=${event.receiptId ?? "-"}`;
+    case "step_failed":
+      return `[${event.stepIndex}] ${event.step} attempt=${event.attempt} ${event.retryable ? "retryable" : "terminal"} error=${event.error}`;
+    case "suspended":
+      return `[${event.stepIndex}] ${event.step} token=${event.token} proposal=${JSON.stringify(event.proposal)}`;
+    case "signalled":
+      return `[${event.stepIndex}] ${event.step} decision=${event.decision}${event.note ? ` note=${event.note}` : ""}`;
     case "job_finished":
       return "ok";
     default: {

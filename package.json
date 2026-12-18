@@ -10,6 +10,8 @@
   },
   "scripts": {
     "run:job": "tsx bin/run.ts",
+    "signals": "tsx bin/serve.ts",
+    "bank": "tsx bin/bank.ts",
     "timeline": "tsx bin/timeline.ts",
     "jobs": "tsx bin/jobs.ts",
     "typecheck": "tsc --noEmit",
@@ -17,7 +19,7 @@
     "clean": "rm -rf .data"
   },
   "dependencies": {
-    "better-sqlite3": "^11.5.0"
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.11",
