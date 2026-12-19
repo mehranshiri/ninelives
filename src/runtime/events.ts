@@ -56,7 +56,25 @@ export type EventBody =
       decision: "approve" | "deny";
       note: string | null;
     }
+  // A step has no Attempts left or failed terminally. The failing step is recorded here so
+  // the dead letter view and `retry` know which step's budget to reset.
+  | {
+      type: "job_failed";
+      stepIndex: number;
+      step: string;
+      reason: FailReason;
+      error: string;
+    }
+  // An operator reopened a parked job. Only the named step gets its budget back; the job
+  // returns to pending so any worker can resume it from the same cursor.
+  | {
+      type: "job_retried";
+      stepIndex: number;
+      step: string;
+    }
   | { type: "job_finished"; output: unknown };
+
+export type FailReason = "terminal" | "retries_exhausted";
 
 export type EventType = EventBody["type"];
 

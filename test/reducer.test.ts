@@ -52,6 +52,13 @@ const SUSPENDED: EventBody = {
   token: "token-token-token-token-token-token-token-abc",
   proposal: { invoiceId: "INV-77", vendor: "Globex", amountCents: 4200 },
 };
+const JOB_FAILED: EventBody = {
+  type: "job_failed",
+  stepIndex: 2,
+  step: "issue_payout",
+  reason: "retries_exhausted",
+  error: "bank unreachable",
+};
 
 function signalled(decision: "approve" | "deny"): EventBody {
   return {
@@ -95,6 +102,11 @@ describe("the state machine", () => {
       name: "denying parks the job at the gate with reason denied",
       events: [CREATED, CLAIMED, VALIDATED, SUSPENDED, signalled("deny")],
       expected: { status: "failed", cursor: 1, reason: "denied" },
+    },
+    {
+      name: "job_failed parks the job with its reason and holds the cursor",
+      events: [CREATED, CLAIMED, JOB_FAILED],
+      expected: { status: "failed", cursor: 0, reason: "retries_exhausted" },
     },
     {
       name: "job_finished closes the job at the end of the plan",
@@ -163,5 +175,31 @@ describe("the retry budget", () => {
 
     expect(state.attempts).toEqual({ "0": 2 });
     expect(canRetry(state, 0)).toBe(true);
+  });
+
+  it("job_retried reopens the job and resets only the named step's budget", () => {
+    const state = foldState(
+      CREATED,
+      CLAIMED,
+      started(1),
+      VALIDATED,
+      {
+        type: "step_started",
+        stepIndex: 2,
+        step: "issue_payout",
+        key: "key-2",
+        attempt: 1,
+        request: null,
+      },
+      JOB_FAILED,
+      { type: "job_retried", stepIndex: 2, step: "issue_payout" },
+    );
+
+    expect(state.status).toBe("pending");
+    expect(state.reason).toBeNull();
+    expect(state.cursor).toBe(1);
+    expect(state.attempts["0"]).toBe(1);
+    expect(state.attempts["2"] ?? 0).toBe(0);
+    expect(canRetry(state, 2)).toBe(true);
   });
 });

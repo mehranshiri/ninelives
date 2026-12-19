@@ -1,7 +1,7 @@
 import { canRetry, type JobState } from "./reducer";
 import type { Journal } from "./journal";
 import { idempotencyKey } from "./keys";
-import type { Plan } from "./events";
+import type { FailReason, Plan } from "./events";
 import { randomBytes } from "node:crypto";
 
 /** Retryable failure. Anything that is not a TerminalError will be treated as transient. */
@@ -98,8 +98,7 @@ async function attemptStep(
         retryable,
       });
 
-      // Parking a job that spent its budget is ticket 04. Until then the failure is journaled
-      // and rethrown, so nothing claims a step that produced no effect had succeeded.
+      // The failed Attempt is journaled; the caller parks the job when it cannot continue.
       if (!retryable || !canRetry(journal.fold(jobId), base.stepIndex)) throw error;
       await sleep(backoffMs(attempt));
     }
@@ -163,18 +162,32 @@ export async function runJob(options: RunOptions, jobId: string): Promise<JobSta
       }
     }
 
-    await attemptStep(
-      journal,
-      jobId,
-      {
+    try {
+      await attemptStep(
+        journal,
         jobId,
+        {
+          jobId,
+          stepIndex: state.cursor,
+          step: spec.name,
+          key,
+          input: state.input,
+          outputs: state.outputs,
+        },
+        run,
+      );
+    } catch (error) {
+      // A step that cannot continue parks the job instead of crashing the worker. The
+      // cursor stays on the failing step so a retry resumes there with the same key.
+      const reason: FailReason = error instanceof TerminalError ? "terminal" : "retries_exhausted";
+      journal.append(jobId, {
+        type: "job_failed",
         stepIndex: state.cursor,
         step: spec.name,
-        key,
-        input: state.input,
-        outputs: state.outputs,
-      },
-      run,
-    );
+        reason,
+        error: errorMessage(error),
+      });
+      return journal.fold(jobId);
+    }
   }
 }

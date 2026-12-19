@@ -17,10 +17,11 @@ const LEGAL = {
     "step_succeeded",
     "step_failed",
     "suspended",
+    "job_failed",
     "job_finished",
   ]),
   suspended: new Set<EventType>(["signalled"]),
-  failed: new Set<EventType>([]),
+  failed: new Set<EventType>(["job_retried"]),
   done: new Set<EventType>([]),
 } satisfies Record<From, ReadonlySet<EventType>>;
 
@@ -32,7 +33,7 @@ export type JournalOptions = { clock?: () => string };
 
 type StoredRow = { job_id: string; seq: number; payload: string; created_at: string };
 
-type CachedJob = { status: Status; cursor: number };
+export type CachedJob = { status: Status; cursor: number; reason: string | null };
 
 type SuspendedBody = Extract<EventBody, { type: "suspended" }>;
 type SignalledBody = Extract<EventBody, { type: "signalled" }>;
@@ -95,7 +96,7 @@ export class Journal {
    */
   append(jobId: string, body: EventBody): Event {
     return this.db.transaction(() => {
-      const cached = this.cached(jobId);
+      const cached = this.cachedState(jobId);
       const from: From = cached ? cached.status : "new";
       if (!isLegal(from, body.type)) {
         throw new ConflictError(`illegal transition ${from} -> ${body.type} for job ${jobId}`);
@@ -170,11 +171,12 @@ export class Journal {
     })();
   }
 
-  private cached(jobId: string): CachedJob | null {
+  /** The cached projection of a job, read for comparison by `verify`. */
+  cachedState(jobId: string): CachedJob | null {
     const row = this.db
-      .prepare("SELECT status, cursor FROM jobs WHERE id = ?")
-      .get(jobId) as { status: string; cursor: number } | undefined;
-    return row ? { status: row.status as Status, cursor: row.cursor } : null;
+      .prepare("SELECT status, cursor, reason FROM jobs WHERE id = ?")
+      .get(jobId) as { status: string; cursor: number; reason: string | null } | undefined;
+    return row ? { status: row.status as Status, cursor: row.cursor, reason: row.reason } : null;
   }
 
   private insert(event: Event): void {

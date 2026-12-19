@@ -85,3 +85,41 @@ describe("illegal transitions", () => {
     ).toThrow(ConflictError);
   });
 });
+
+describe("parking and reopening", () => {
+  const failure = {
+    type: "job_failed",
+    stepIndex: 0,
+    step: "validate_invoice",
+    reason: "terminal",
+    error: "bad invoice",
+  } as const;
+
+  it("parks a running job as failed and reopens it only with job_retried", () => {
+    const journal = freshJournal();
+    runningJob(journal);
+
+    journal.append("job", failure);
+    expect(journal.fold("job")).toMatchObject({ status: "failed", reason: "terminal" });
+
+    journal.append("job", { type: "job_retried", stepIndex: 0, step: "validate_invoice" });
+    expect(journal.fold("job")).toMatchObject({ status: "pending", reason: null });
+  });
+
+  it("rejects job_retried while the job is still running", () => {
+    const journal = freshJournal();
+    runningJob(journal);
+
+    expect(() =>
+      journal.append("job", { type: "job_retried", stepIndex: 0, step: "validate_invoice" }),
+    ).toThrow(ConflictError);
+  });
+
+  it("rejects job_failed once the job is done", () => {
+    const journal = freshJournal();
+    runningJob(journal);
+    journal.append("job", { type: "job_finished", output: null });
+
+    expect(() => journal.append("job", failure)).toThrow(ConflictError);
+  });
+});

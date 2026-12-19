@@ -93,6 +93,22 @@ export function reduce(state: JobState, event: Event): JobState {
         ? { ...next, status: "pending", cursor: event.stepIndex + 1 }
         : { ...next, status: "failed", reason: "denied" };
 
+    case "job_failed":
+      // The step has spent its budget or hit a terminal error. The cursor stays on the
+      // failing step so a retry resumes there with the same key.
+      return { ...next, status: "failed", reason: event.reason };
+
+    case "job_retried": {
+      // Reopening resets only the failed step's budget; attempts on other steps stay spent.
+      const slot = String(event.stepIndex);
+      return {
+        ...next,
+        status: "pending",
+        reason: null,
+        attempts: { ...next.attempts, [slot]: 0 },
+      };
+    }
+
     case "job_finished":
       return {
         ...next,

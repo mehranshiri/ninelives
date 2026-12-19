@@ -147,11 +147,13 @@ describe("a run with the bank down", () => {
     }
 
     const resume = cli(dir, "run.ts", ["job-nobank"], invoiceEnv);
-    expect(resume.status).not.toBe(0);
+    expect(resume.status).toBe(0);
+    expect(field(resume.stdout, "status")).toBe("failed");
 
     const types = eventTypes(dir, "job-nobank");
     expect(types.filter((type) => type === "step_failed")).toHaveLength(3);
     expect(types.filter((type) => type === "step_succeeded")).toHaveLength(1);
+    expect(types.filter((type) => type === "job_failed")).toHaveLength(1);
     expect(types).not.toContain("job_finished");
   });
 });

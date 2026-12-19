@@ -18,6 +18,10 @@ function describe(event: Event): string {
       return `[${event.stepIndex}] ${event.step} token=${event.token} proposal=${JSON.stringify(event.proposal)}`;
     case "signalled":
       return `[${event.stepIndex}] ${event.step} decision=${event.decision}${event.note ? ` note=${event.note}` : ""}`;
+    case "job_failed":
+      return `[${event.stepIndex}] ${event.step} reason=${event.reason} error=${event.error}`;
+    case "job_retried":
+      return `[${event.stepIndex}] ${event.step}`;
     case "job_finished":
       return "ok";
     default: {
